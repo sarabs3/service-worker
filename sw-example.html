@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Service Worker Example</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 800px;
+      margin: 50px auto;
+      padding: 20px;
+      background-color: #f5f5f5;
+    }
+    .container {
+      background: white;
+      padding: 30px;
+      border-radius: 8px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+    }
+    h1 {
+      color: #333;
+    }
+    .status {
+      padding: 15px;
+      margin: 20px 0;
+      border-radius: 5px;
+      background-color: #e3f2fd;
+      border-left: 4px solid #2196F3;
+    }
+    .button {
+      background-color: #2196F3;
+      color: white;
+      padding: 10px 20px;
+      border: none;
+      border-radius: 5px;
+      cursor: pointer;
+      margin: 5px;
+    }
+    .button:hover {
+      background-color: #1976D2;
+    }
+    #log {
+      background-color: #f5f5f5;
+      padding: 15px;
+      border-radius: 5px;
+      margin-top: 20px;
+      max-height: 300px;
+      overflow-y: auto;
+      font-family: monospace;
+      font-size: 12px;
+    }
+    .log-entry {
+      margin: 5px 0;
+      padding: 5px;
+      border-bottom: 1px solid #ddd;
+    }
+    .section {
+      margin: 30px 0;
+      padding: 20px;
+      background-color: #fafafa;
+      border-radius: 5px;
+      border: 1px solid #e0e0e0;
+    }
+    .section h2 {
+      margin-top: 0;
+      color: #555;
+      font-size: 18px;
+    }
+    .button-group {
+      margin: 15px 0;
+    }
+    .button.success {
+      background-color: #4CAF50;
+    }
+    .button.success:hover {
+      background-color: #45a049;
+    }
+    .button.warning {
+      background-color: #ff9800;
+    }
+    .button.warning:hover {
+      background-color: #e68900;
+    }
+    #apiResponse {
+      background-color: #263238;
+      color: #aed581;
+      padding: 15px;
+      border-radius: 5px;
+      margin-top: 15px;
+      font-family: 'Courier New', monospace;
+      font-size: 13px;
+      white-space: pre-wrap;
+      word-wrap: break-word;
+      max-height: 300px;
+      overflow-y: auto;
+    }
+    .badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 3px;
+      font-size: 11px;
+      font-weight: bold;
+      margin-left: 8px;
+    }
+    .badge.intercepted {
+      background-color: #4CAF50;
+      color: white;
+    }
+    .badge.network {
+      background-color: #2196F3;
+      color: white;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Service Worker Example</h1>
+
+    <div class="status" id="status">
+      <strong>Status:</strong> Checking service worker support...
+    </div>
+
+    <div class="button-group">
+      <button class="button" id="registerBtn">Register Service Worker</button>
+      <button class="button" id="unregisterBtn">Unregister Service Worker</button>
+      <button class="button" id="updateBtn">Check for Updates</button>
+    </div>
+
+    <div class="section">
+      <h2>Network Interception Demo</h2>
+      <p>Test how the service worker intercepts network requests and returns mock data:</p>
+
+      <div class="button-group">
+        <button class="button success" id="fetchDataBtn">Fetch /api/data</button>
+        <button class="button success" id="fetchUserBtn">Fetch /api/user/42</button>
+        <button class="button warning" id="clearResponseBtn">Clear Response</button>
+      </div>
+
+      <div id="apiResponse"></div>
+    </div>
+
+    <div id="log">
+      <strong>Activity Log:</strong>
+    </div>
+  </div>
+
+  <script>
+    const statusDiv = document.getElementById('status');
+    const logDiv = document.getElementById('log');
+    const registerBtn = document.getElementById('registerBtn');
+    const unregisterBtn = document.getElementById('unregisterBtn');
+    const updateBtn = document.getElementById('updateBtn');
+    const fetchDataBtn = document.getElementById('fetchDataBtn');
+    const fetchUserBtn = document.getElementById('fetchUserBtn');
+    const clearResponseBtn = document.getElementById('clearResponseBtn');
+    const apiResponse = document.getElementById('apiResponse');
+
+    // Utility function to add log entries
+    function addLog(message) {
+      const entry = document.createElement('div');
+      entry.className = 'log-entry';
+      entry.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+      logDiv.appendChild(entry);
+      logDiv.scrollTop = logDiv.scrollHeight;
+    }
+
+    // Update status display
+    function updateStatus(message, color = '#e3f2fd') {
+      statusDiv.innerHTML = `<strong>Status:</strong> ${message}`;
+      statusDiv.style.backgroundColor = color;
+    }
+
+    // Check if service workers are supported
+    if ('serviceWorker' in navigator) {
+      addLog('Service Worker API is supported');
+      updateStatus('Service Worker is supported in this browser', '#c8e6c9');
+
+      // Check if already registered
+      navigator.serviceWorker.getRegistration().then((registration) => {
+        if (registration) {
+          addLog('Service Worker is already registered');
+          updateStatus('Service Worker is active', '#c8e6c9');
+        } else {
+          updateStatus('Service Worker is not registered', '#fff9c4');
+        }
+      });
+    } else {
+      addLog('Service Workers are not supported in this browser');
+      updateStatus('Service Workers not supported!', '#ffcdd2');
+      registerBtn.disabled = true;
+      unregisterBtn.disabled = true;
+      updateBtn.disabled = true;
+    }
+
+    // Register service worker
+    registerBtn.addEventListener('click', () => {
+      addLog('Attempting to register service worker...');
+
+      navigator.serviceWorker.register('/service-worker.js')
+        .then((registration) => {
+          addLog('Service Worker registered successfully');
+
+          // Wait for the service worker to be active
+          if (registration.active) {
+            addLog('Service Worker is already active and controlling the page');
+            updateStatus('Service Worker is active and ready!', '#c8e6c9');
+          } else if (registration.installing) {
+            addLog('Service Worker is installing...');
+            updateStatus('Service Worker is installing...', '#fff9c4');
+
+            registration.installing.addEventListener('statechange', (e) => {
+              if (e.target.state === 'activated') {
+                addLog('Service Worker activated! Reload the page to use it.');
+                updateStatus('Service Worker activated! Please reload the page.', '#fff9c4');
+              }
+            });
+          } else if (registration.waiting) {
+            addLog('Service Worker is waiting. Reload to activate.');
+            updateStatus('Service Worker waiting. Please reload the page.', '#fff9c4');
+          }
+
+          registration.addEventListener('updatefound', () => {
+            addLog('New service worker version found');
+          });
+        })
+        .catch((error) => {
+          addLog(`Registration failed: ${error}`);
+          updateStatus('Registration failed!', '#ffcdd2');
+          console.error('Service Worker registration failed:', error);
+        });
+    });
+
+    // Unregister service worker
+    unregisterBtn.addEventListener('click', () => {
+      navigator.serviceWorker.getRegistration().then((registration) => {
+        if (registration) {
+          registration.unregister().then((success) => {
+            if (success) {
+              addLog('Service Worker unregistered successfully');
+              updateStatus('Service Worker unregistered', '#fff9c4');
+            }
+          });
+        } else {
+          addLog('No service worker to unregister');
+          updateStatus('No active service worker found', '#fff9c4');
+        }
+      });
+    });
+
+    // Check for updates
+    updateBtn.addEventListener('click', () => {
+      navigator.serviceWorker.getRegistration().then((registration) => {
+        if (registration) {
+          addLog('Checking for service worker updates...');
+          registration.update();
+        } else {
+          addLog('No service worker registered');
+        }
+      });
+    });
+
+    // Listen for service worker updates
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      addLog('New service worker activated');
+      updateStatus('Service Worker updated!', '#c8e6c9');
+    });
+
+    // Fetch API data - demonstrate network interception
+    fetchDataBtn.addEventListener('click', async () => {
+      // Check if service worker is controlling the page
+      if (!navigator.serviceWorker.controller) {
+        addLog('WARNING: Service worker is not controlling this page yet!');
+        apiResponse.innerHTML = '<strong style="color: #ff5722;">⚠️ Service Worker Not Active</strong>\n\n' +
+                                'Please:\n' +
+                                '1. Click "Register Service Worker" button\n' +
+                                '2. Wait for registration to complete\n' +
+                                '3. Reload the page (Ctrl+R or Cmd+R)\n' +
+                                '4. Try the fetch request again';
+        return;
+      }
+
+      addLog('Fetching /api/data...');
+      apiResponse.textContent = 'Loading...';
+
+      try {
+        const startTime = performance.now();
+        const response = await fetch('/api/data');
+        const endTime = performance.now();
+        const data = await response.json();
+
+        const duration = (endTime - startTime).toFixed(2);
+        const servedBy = response.headers.get('X-Served-By') || 'Network';
+        const badge = data.intercepted
+          ? '<span class="badge intercepted">INTERCEPTED</span>'
+          : '<span class="badge network">NETWORK</span>';
+
+        addLog(`Response received from ${servedBy} (${duration}ms) ${badge}`);
+
+        apiResponse.innerHTML = `<strong>Response from /api/data ${badge}</strong>\n` +
+                                `Time: ${duration}ms | Served by: ${servedBy}\n\n` +
+                                JSON.stringify(data, null, 2);
+      } catch (error) {
+        addLog(`Fetch error: ${error.message}`);
+        apiResponse.textContent = `Error: ${error.message}`;
+      }
+    });
+
+    // Fetch user data - demonstrate dynamic route interception
+    fetchUserBtn.addEventListener('click', async () => {
+      // Check if service worker is controlling the page
+      if (!navigator.serviceWorker.controller) {
+        addLog('WARNING: Service worker is not controlling this page yet!');
+        apiResponse.innerHTML = '<strong style="color: #ff5722;">⚠️ Service Worker Not Active</strong>\n\n' +
+                                'Please:\n' +
+                                '1. Click "Register Service Worker" button\n' +
+                                '2. Wait for registration to complete\n' +
+                                '3. Reload the page (Ctrl+R or Cmd+R)\n' +
+                                '4. Try the fetch request again';
+        return;
+      }
+
+      const userId = 42;
+      addLog(`Fetching /api/user/${userId}...`);
+      apiResponse.textContent = 'Loading...';
+
+      try {
+        const startTime = performance.now();
+        const response = await fetch(`/api/user/${userId}`);
+        const endTime = performance.now();
+        const data = await response.json();
+
+        const duration = (endTime - startTime).toFixed(2);
+        const servedBy = response.headers.get('X-Served-By') || 'Network';
+        const badge = data.intercepted
+          ? '<span class="badge intercepted">INTERCEPTED</span>'
+          : '<span class="badge network">NETWORK</span>';
+
+        addLog(`User data received from ${servedBy} (${duration}ms)`);
+
+        apiResponse.innerHTML = `<strong>Response from /api/user/${userId} ${badge}</strong>\n` +
+                                `Time: ${duration}ms | Served by: ${servedBy}\n\n` +
+                                JSON.stringify(data, null, 2);
+      } catch (error) {
+        addLog(`Fetch error: ${error.message}`);
+        apiResponse.textContent = `Error: ${error.message}`;
+      }
+    });
+
+    // Clear response display
+    clearResponseBtn.addEventListener('click', () => {
+      apiResponse.textContent = '';
+      addLog('Response display cleared');
+    });
+  </script>
+</body>
+</html>
